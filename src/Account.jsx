@@ -4,7 +4,7 @@ import { supabase } from './supabaseClient'
 const INPUT = 'w-full rounded-lg border p-3'
 const BUTTON = 'rounded-full bg-green-700 px-6 py-2 font-bold text-white'
 
-export default function Account({ user, addresses, reload }) {
+export default function Account({ user, addresses, reload, go }) {
   const [profile, setProfile] = useState(null)
   const [msg, setMsg] = useState('')
 
@@ -33,6 +33,17 @@ export default function Account({ user, addresses, reload }) {
     reload()
   }
 
+  async function changePassword(e) {
+    e.preventDefault()
+    const form = e.target
+    const f = new FormData(form)
+    const check = await supabase.auth.signInWithPassword({ email: user.email, password: f.get('current') })
+    if (check.error) return setMsg('Current password is wrong')
+    const { error } = await supabase.auth.updateUser({ password: f.get('next') })
+    setMsg(error ? error.message : 'Password changed ✅')
+    if (!error) form.reset()
+  }
+
   if (!profile) return <p className="py-10 text-center">Loading...</p>
 
   return (
@@ -55,6 +66,17 @@ export default function Account({ user, addresses, reload }) {
         <input name="phone" required pattern="[0-9]{10}" placeholder="10 digit phone" className={INPUT} />
         <button className={BUTTON}>Add Address</button>
       </form>
+      <form onSubmit={changePassword} className="space-y-2 rounded-2xl bg-white p-4 shadow-sm">
+        <h3 className="font-bold">Account Settings: Change Password</h3>
+        <input name="current" type="password" required placeholder="Current password" className={INPUT} />
+        <input name="next" type="password" required minLength={8} placeholder="New password (min 8)" className={INPUT} />
+        <button className={BUTTON}>Change Password</button>
+      </form>
+      <div className="flex flex-wrap gap-3">
+        <button onClick={() => go('orders')} className={BUTTON}>My Orders</button>
+        <button onClick={() => go('wishlist')} className={BUTTON}>My Wishlist</button>
+        <button onClick={() => supabase.auth.signOut()} className="font-bold text-red-600">Logout</button>
+      </div>
     </div>
   )
 }

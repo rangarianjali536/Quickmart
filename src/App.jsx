@@ -4,6 +4,7 @@ import Admin from './Admin'
 import Account from './Account'
 import Home from './Home'
 import ProductDetails from './ProductDetails'
+import { CheckoutExtras, Invoice } from './Extras'
 
 const STEPS = ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered']
 const BTN = 'rounded-full bg-green-700 px-5 py-2 font-bold text-white hover:bg-green-800 disabled:opacity-50'
@@ -30,6 +31,8 @@ export default function App() {
   const [saved, setSaved] = useState(null)
   const [maxPrice, setMaxPrice] = useState('')
   const [minRating, setMinRating] = useState(0)
+  const [invoice, setInvoice] = useState(null)
+  const [placed, setPlaced] = useState(null)
 
   useEffect(() => localStorage.setItem('qm2-cart', JSON.stringify(cart)), [cart])
 
@@ -62,7 +65,7 @@ export default function App() {
     return () => { supabase.removeChannel(live) }
   }, [])
 
-  const go = (p) => { setPage(p); setMsg(''); window.scrollTo(0, 0) }
+  const go = (p) => { setPage(p); setMsg(''); setPlaced(null); window.scrollTo(0, 0) }
   const pic = (p) => p.image_url || p.thumbnail
   const change = (p, by) => setCart((c) => ({ ...c, [p.id]: Math.max(0, Math.min(p.stock, (c[p.id] || 0) + by)) }))
   const items = products.filter((p) => cart[p.id] > 0)
@@ -91,17 +94,20 @@ export default function App() {
     e.preventDefault()
     const f = new FormData(e.target)
     setBusy(true)
-    const { data, error } = await supabase.rpc('place_order', {
+    const { data, error } = await supabase.rpc('place_order_v2', {
       cart: items.map((p) => ({ id: p.id, title: p.title, qty: cart[p.id], price: p.price })),
       p_address: f.get('address'),
       p_phone: f.get('phone'),
+      p_coupon: f.get('coupon'),
+      p_slot: f.get('slot'),
+      p_payment: f.get('payment'),
     })
     setBusy(false)
     if (error) return setMsg(error.message)
     setCart({})
     await load()
     go('orders')
-    setMsg(`Order #${data} placed successfully ✅`)
+    setPlaced(data)
   }
 
   async function cancel(id) {
@@ -225,20 +231,30 @@ export default function App() {
               ))}
               <input key={`p${saved?.id}`} defaultValue={saved?.phone} name="phone" required pattern="[0-9]{10}" placeholder="10 digit phone number" className="w-full rounded-lg bg-white p-3 text-gray-900" />
               <textarea key={`a${saved?.id}`} defaultValue={saved?.full_address} name="address" required placeholder="Delivery address" className="w-full rounded-lg bg-white p-3 text-gray-900" />
-              <p className="text-sm text-gray-400">Payment: Cash on delivery</p>
+              <CheckoutExtras total={total} />
               <button disabled={busy} className="w-full rounded-full bg-yellow-300 py-3 font-bold text-gray-900">{busy ? 'Placing order...' : 'Place Order'}</button>
             </form>
           </div>
         ))}
 
-        {page === 'account' && user && <Account user={user} addresses={addresses} reload={load} />}
+        {page === 'account' && user && <Account user={user} addresses={addresses} reload={load} go={go} />}
         {page === 'admin' && admin && <Admin onChange={load} />}
+
+        {page === 'orders' && placed && (
+          <div className="mb-4 rounded-2xl bg-green-100 p-5 text-center">
+            <h2 className="text-xl font-extrabold text-green-800">Order confirmed ✅</h2>
+            <p>Your order ID is #{placed}. You can track it below.</p>
+          </div>
+        )}
 
         {page === 'orders' && (orders.length === 0 ? <p className="py-20 text-center">No orders yet.</p> : orders.map((o) => (
           <div key={o.id} className={`${BOX} mb-4 text-sm`}>
             <p className="flex justify-between text-base font-bold"><span>Order #{o.id}</span><span>₹{o.total}</span></p>
             <p>{o.items.map((i) => `${i.title} × ${i.qty}`).join(', ')}</p>
             <p className="text-gray-500">{o.address}</p>
+            <p className="text-gray-500">{new Date(o.created_at).toLocaleString('en-IN')}{o.delivery_slot && `, Slot: ${o.delivery_slot}`}{o.payment_method && `, ${o.payment_method}`}</p>
+            {o.discount > 0 && <p className="text-green-700">{o.coupon}: saved ₹{o.discount}</p>}
+            <button onClick={() => setInvoice(o)} className="mt-2 mr-4 font-bold text-green-700">View invoice</button>
             {o.status === 'Cancelled' ? <p className="mt-2 font-bold text-red-600">Cancelled</p> : (
               <div className="mt-3 flex gap-1">
                 {STEPS.map((s, i) => (
@@ -259,6 +275,8 @@ export default function App() {
         </div>
         QuickMart · Smart Grocery Store
       </footer>
+
+      {invoice && <Invoice order={invoice} close={() => setInvoice(null)} />}
 
       {open && (
         <ProductDetails key={open.id} p={products.find((x) => x.id === open.id) || open} card={card} qty={qty} reload={load} close={() => setOpen(null)}
